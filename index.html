@@ -386,6 +386,18 @@ $("gerar").addEventListener("click", async () => {
   }
 });
 </script>
-
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", async () => {
+    try {
+      const registro = await navigator.serviceWorker.register("./sw.js");
+      await navigator.serviceWorker.ready;
+      console.log("Modo offline preparado:", registro.scope);
+    } catch (erro) {
+      console.error("Falha ao preparar modo offline:", erro);
+    }
+  });
+}
+</script>
 </body>
 </html>
