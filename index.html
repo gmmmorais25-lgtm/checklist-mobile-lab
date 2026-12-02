@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laboratório de Formulário Mobile</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #f4f6f9;
+  color: #202938;
+  font-family: Arial, sans-serif;
+}
+header {
+  background: #fff;
+  padding: 22px;
+  border-bottom: 4px solid #ff3700;
+}
+h1 { font-size: 23px; margin: 0 0 8px; }
+p { line-height: 1.5; }
+main { max-width: 650px; margin: auto; padding: 16px; }
+.card {
+  background: white;
+  padding: 20px;
+  border-radius: 14px;
+  margin-bottom: 16px;
+  box-shadow: 0 3px 12px #0000000b;
+}
+label { display: block; margin: 14px 0 6px; font-weight: bold; }
+input, textarea, select {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #ccd3dc;
+  border-radius: 8px;
+  font-size: 16px;
+}
+textarea { min-height: 90px; }
+button {
+  border: 0;
+  border-radius: 9px;
+  padding: 13px 16px;
+  margin: 6px 4px 6px 0;
+  background: #ff3700;
+  color: white;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}
+.secondary { background: #344054; }
+.photo {
+  display: inline-block;
+  margin: 8px;
+  vertical-align: top;
+}
+.photo img {
+  width: 110px;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 9px;
+}
+.file { padding: 9px; background: #f2f4f7; margin: 6px 0; border-radius: 6px; }
+.status {
+  padding: 13px;
+  border-radius: 8px;
+  background: #eef2ff;
+  overflow-wrap: anywhere;
+}
+.success { background: #e5f8eb; }
+.error { background: #ffe8e8; }
+small { color: #667085; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📱 Laboratório de Formulário Mobile</h1>
+  <p>Teste de câmera, anexos, armazenamento e exportação JSON.</p>
+  <small>Ambiente fictício. Não utilize dados reais.</small>
+</header>
+
+<main>
+  <section class="card">
+    <h2>1. Identificação</h2>
+    <label for="autor">Autor</label>
+    <input id="autor" value="Usuário de Teste">
+
+    <label for="unidade">Unidade</label>
+    <input id="unidade" value="Unidade Fictícia">
+
+    <label for="avaliacao">Avaliação</label>
+    <select id="avaliacao">
+      <option value="">Selecione</option>
+      <option value="atingiu">Atingiu</option>
+      <option value="parcial">Atingiu parcialmente</option>
+      <option value="nao">Não atingiu</option>
+      <option value="na">Não se aplica</option>
+    </select>
+
+    <label for="comentario">Comentário</label>
+    <textarea id="comentario" placeholder="Escreva um comentário fictício"></textarea>
+  </section>
+
+  <section class="card">
+    <h2>2. Testar câmera</h2>
+    <p>Tire uma foto usando a câmera do iPhone.</p>
+    <input type="file" id="camera" accept="image/*" capture="environment">
+    <div id="fotos"></div>
+  </section>
+
+  <section class="card">
+    <h2>3. Testar anexos</h2>
+    <input type="file" id="arquivos" multiple>
+    <div id="listaArquivos"></div>
+  </section>
+
+  <section class="card">
+    <h2>4. Testar armazenamento</h2>
+    <button id="salvar">Salvar rascunho</button>
+    <button id="recuperar" class="secondary">Recuperar rascunho</button>
+    <p><small>O armazenamento será testado no próprio navegador.</small></p>
+  </section>
+
+  <section class="card">
+    <h2>5. Gerar arquivo JSON</h2>
+    <button id="gerar">Gerar / Compartilhar JSON</button>
+    <p><small>O arquivo incluirá os dados fictícios e os anexos de teste.</small></p>
+  </section>
+
+  <section class="card">
+    <h2>Resultado dos testes</h2>
+    <div id="status" class="status" role="status" aria-live="polite">Aguardando testes.</div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+let fotos = [];
+let anexos = [];
+
+function status(texto, tipo = "") {
+  const campo = $("status");
+  campo.textContent = texto;
+  campo.className = "status " + tipo;
+}
+
+function lerArquivo(arquivo) {
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onload = () => resolve(leitor.result);
+    leitor.onerror = () => reject(leitor.error);
+    leitor.readAsDataURL(arquivo);
+  });
+}
+
+function abrirBanco() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error("IndexedDB indisponível"));
+      return;
+    }
+
+    const req = indexedDB.open("laboratorio-mobile", 1);
+
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains("rascunhos")) {
+        req.result.createObjectStore("rascunhos");
+      }
+    };
+
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error("Banco bloqueado"));
+  });
+}
+
+async function guardar(dados) {
+  const db = await abrirBanco();
+
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("rascunhos", "readwrite");
+      tx.objectStore("rascunhos").put(dados, "teste");
+
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function recuperar() {
+  const db = await abrirBanco();
+
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("rascunhos", "readonly");
+      const req = tx.objectStore("rascunhos").get("teste");
+
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function dadosAtuais() {
+  return {
+    autor: $("autor").value,
+    unidade: $("unidade").value,
+    avaliacao: $("avaliacao").value,
+    comentario: $("comentario").value,
+    fotos,
+    anexos,
+    data: new Date().toISOString()
+  };
+}
+
+function mostrarFotos() {
+  const container = $("fotos");
+  container.replaceChildren();
+
+  fotos.forEach(foto => {
+    const div = document.createElement("div");
+    div.className = "photo";
+
+    const img = document.createElement("img");
+    img.src = foto.dados;
+    img.alt = foto.nome;
+
+    div.appendChild(img);
+    container.appendChild(div);
+  });
+}
+
+function mostrarArquivos() {
+  const container = $("listaArquivos");
+  container.replaceChildren();
+
+  anexos.forEach(arquivo => {
+    const div = document.createElement("div");
+    div.className = "file";
+    div.textContent = arquivo.nome;
+    container.appendChild(div);
+  });
+}
+
+$("camera").addEventListener("change", async e => {
+  const arquivo = e.target.files[0];
+  if (!arquivo) return;
+
+  try {
+    status("Processando foto...");
+    const dados = await lerArquivo(arquivo);
+
+    fotos.push({
+      nome: arquivo.name || "foto.jpg",
+      tipo: arquivo.type,
+      dados
+    });
+
+    mostrarFotos();
+    status("Foto adicionada e miniatura exibida!", "success");
+  } catch (erro) {
+    status("Erro ao processar foto: " + erro.message, "error");
+  }
+
+  e.target.value = "";
+});
+
+$("arquivos").addEventListener("change", async e => {
+  const selecionados = Array.from(e.target.files);
+
+  try {
+    status("Processando anexos...");
+
+    for (const arquivo of selecionados) {
+      const dados = await lerArquivo(arquivo);
+
+      anexos.push({
+        nome: arquivo.name,
+        tipo: arquivo.type,
+        dados
+      });
+    }
+
+    mostrarArquivos();
+    status("Arquivos adicionados com sucesso!", "success");
+  } catch (erro) {
+    status("Erro ao anexar: " + erro.message, "error");
+  }
+
+  e.target.value = "";
+});
+
+$("salvar").addEventListener("click", async () => {
+  try {
+    await guardar(dadosAtuais());
+    status("Rascunho salvo no IndexedDB!", "success");
+  } catch (erro) {
+    status("Falha ao salvar rascunho: " + erro.message, "error");
+  }
+});
+
+$("recuperar").addEventListener("click", async () => {
+  try {
+    const dados = await recuperar();
+
+    if (!dados) {
+      status("Nenhum rascunho encontrado.");
+      return;
+    }
+
+    $("autor").value = dados.autor || "";
+    $("unidade").value = dados.unidade || "";
+    $("avaliacao").value = dados.avaliacao || "";
+    $("comentario").value = dados.comentario || "";
+
+    fotos = dados.fotos || [];
+    anexos = dados.anexos || [];
+
+    mostrarFotos();
+    mostrarArquivos();
+
+    status("Rascunho recuperado com sucesso!", "success");
+  } catch (erro) {
+    status("Falha ao recuperar: " + erro.message, "error");
+  }
+});
+
+$("gerar").addEventListener("click", async () => {
+  try {
+    const conteudo = JSON.stringify(dadosAtuais());
+    const nome = "teste-formulario-mobile.json";
+
+    const arquivo = new File(
+      [conteudo],
+      nome,
+      { type: "application/json" }
+    );
+
+    if (
+      navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({ files: [arquivo] })
+    ) {
+      await navigator.share({
+        files: [arquivo],
+        title: "Teste de formulário mobile"
+      });
+
+      status("Compartilhamento concluído.", "success");
+      return;
+    }
+
+    const blob = new Blob(
+      [conteudo],
+      { type: "application/json" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = nome;
+    document.body.appendChild(link);
+    link.click();
+
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      link.remove();
+    }, 10000);
+
+    status("Download solicitado. Verifique o arquivo no dispositivo.");
+  } catch (erro) {
+    if (erro.name === "AbortError") {
+      status("Compartilhamento cancelado.");
+    } else {
+      status("Erro ao gerar arquivo: " + erro.message, "error");
+    }
+  }
+});
+</script>
+
+</body>
+</html>
